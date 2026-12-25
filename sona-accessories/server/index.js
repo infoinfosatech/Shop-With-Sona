@@ -11,9 +11,21 @@ const db = require("./db");
 const { auth, admin, SECRET } = require("./auth");
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "2mb" }));
-const uploadDir = path.join(__dirname, "uploads");
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+app.use(express.json({ limit: "2mb" })); 
+// Persistent upload storage for production (Render).
+// Keep the existing uploads folder for local development.
+const dataDir = path.resolve(
+  process.env.DATA_DIR || path.join(__dirname, "data")
+);
+
+const uploadDir = process.env.DATA_DIR
+  ? path.join(dataDir, "uploads")
+  : path.join(__dirname, "uploads");
+
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
 app.use("/uploads", express.static(uploadDir));
 const storage = multer.diskStorage({
  destination: (_, __, cb) => cb(null, uploadDir),
@@ -352,6 +364,20 @@ app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
  const addresses=customer.user_id?db.prepare("SELECT * FROM addresses WHERE user_id=? ORDER BY is_default DESC,id DESC").all(customer.user_id):[];
  res.json({customer,orders,addresses});
 });
+// Serve the React frontend in production.
+const frontendDir = path.join(__dirname, "../dist");
+
+if (process.env.NODE_ENV === "production") {
+  app.use(express.static(frontendDir));
+
+  app.get("*", (req, res, next) => {
+    if (req.path.startsWith("/api/") || req.path.startsWith("/uploads/")) {
+      return next();
+    }
+
+    res.sendFile(path.join(frontendDir, "index.html"));
+  });
+}
 app.use((err,req,res,next)=>{console.error(err);res.status(400).json({message:err.message||"Something went wrong."});});
 const PORT=process.env.PORT||5000;
 app.listen(PORT,()=>console.log(`Sona Accessories API running at http://localhost:${PORT}`));
